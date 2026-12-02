@@ -85,6 +85,9 @@
             characters = rawCharacters.map(c => ({
               ...c,
               longDesc: Array.isArray(c.longDesc) ? c.longDesc : [],
+              flavor: c.flavor || '',
+              examples: Array.isArray(c.examples) ? c.examples : [],
+              howToRun: Array.isArray(c.howToRun) ? c.howToRun : [],
               onScript: c.onScript !== undefined ? c.onScript : true,
               visible: c.visible !== undefined ? c.visible : true
             }));
@@ -96,6 +99,9 @@
               .map(c => ({ 
                 ...c, 
                 longDesc: Array.isArray(c.longDesc) ? c.longDesc : [],
+                flavor: c.flavor || '',
+                examples: Array.isArray(c.examples) ? c.examples : [],
+                howToRun: Array.isArray(c.howToRun) ? c.howToRun : [],
                 onScript: c.onScript !== undefined ? c.onScript : true, 
                 visible: true 
               }));
@@ -244,7 +250,6 @@
         activeBtn.classList.remove('border-transparent', 'text-gray-400');
         activeBtn.classList.add('border-yellow-500', 'text-yellow-400');
       }
-      if (tab === 'almanac') renderAlmanac();
       renderCurrentTab();
     }
 
@@ -259,7 +264,6 @@
       if (activeTab === 'players') renderPlayers();
       if (activeTab === 'leaderboard') renderLeaderboard();
       if (activeTab === 'polls') renderPolls();
-      if (activeTab === 'almanac') renderAlmanac();
     }
 
     // --- ITEMY ---
@@ -1046,6 +1050,9 @@
               team: item.team || 'townsfolk',
               ability: item.ability || '',
               longDesc: Array.isArray(item.longDesc) ? item.longDesc : [],
+              flavor: item.flavor || '',
+              examples: Array.isArray(item.examples) ? item.examples : [],
+              howToRun: Array.isArray(item.howToRun) ? item.howToRun : [],
               image: Array.isArray(item.image) ? item.image[0] : (item.image || ''),
               onScript: true,
               visible: true
@@ -1178,141 +1185,128 @@
 
     function renderCharacters() {
       const container = document.getElementById('characters-container');
+      if (!container) return;
+
       const isAdmin = currentUser && currentUser.role === 'ADMIN';
       const uploadArea = document.getElementById('char-upload-admin-area');
       if (uploadArea) uploadArea.className = isAdmin ? 'mb-6 p-4 bg-gray-900 border border-yellow-600/40 rounded-xl' : 'hidden';
 
-      let displayCharacters = isAdmin ? characters : characters.filter(c => c.visible !== false);
-      if (displayCharacters.length === 0) {
-        container.innerHTML = `<div class="col-span-full text-center text-gray-500 py-12">Žádné postavy.</div>`;
-        return;
-      }
-
-      container.innerHTML = displayCharacters.map(c => `
-        <div onclick="openCharDetailModal('${c.id}')" class="border ${c.onScript === false ? 'border-gray-800/50 opacity-60 bg-gray-950/20' : 'border-gray-800 bg-gray-900/40 hover:border-yellow-600/50'} rounded-xl p-5 shadow-lg relative flex flex-col justify-between cursor-pointer transition">
-          ${isAdmin ? `
-            <div onclick="event.stopPropagation()" class="absolute top-4 right-4 flex gap-2 bg-black/60 px-2 py-1 rounded-lg border border-gray-800">
-              <button onclick="openEditCharModal('${c.id}')" class="text-yellow-400 hover:text-yellow-300 text-xs p-1" title="Upravit postavu"><i class="fa-solid fa-pen"></i></button>
-              <button onclick="deleteCharacter('${c.id}')" class="text-red-400 hover:text-red-300 text-xs p-1" title="Odstranit postavu"><i class="fa-solid fa-trash"></i></button>
-            </div>
-          ` : ''}
-          <div>
-            <div class="flex items-center space-x-4 mb-3 pr-14">
-              ${c.image ? `<img src="${c.image}" class="w-14 h-14 object-contain rounded-full border border-yellow-500/30 bg-black/40 p-1">` : `<div class="w-14 h-14 rounded-full bg-gray-800 flex items-center justify-center text-yellow-500 magic-font text-xl font-bold">${c.name.charAt(0)}</div>`}
-              <div>
-                <h3 class="font-bold text-lg text-white magic-font">${c.name}</h3>
-                <span class="text-xs font-semibold px-2 py-0.5 rounded-full border border-gray-700 bg-gray-800 text-yellow-400 uppercase">${c.team}</span>
-              </div>
-            </div>
-            <p class="text-sm text-gray-300 mb-3">${c.ability || 'Bez popisu.'}</p>
-            ${c.longDesc && c.longDesc.length > 0 ? `<div class="text-[11px] text-yellow-500/80 mb-2 flex items-center gap-1"><i class="fa-solid fa-circle-info"></i> Klikni pro podrobný popis (${c.longDesc.length})</div>` : ''}
-          </div>
-          ${isAdmin ? `
-            <div onclick="event.stopPropagation()" class="border-t border-gray-800 pt-3 mt-2 flex justify-between items-center text-xs">
-              <label class="flex items-center gap-1.5 cursor-pointer text-gray-300"><input type="checkbox" ${c.onScript !== false ? 'checked' : ''} onchange="toggleCharacterProp('${c.id}', 'onScript')"> Na scriptu</label>
-              <label class="flex items-center gap-1.5 cursor-pointer text-gray-300"><input type="checkbox" ${c.visible !== false ? 'checked' : ''} onchange="toggleCharacterProp('${c.id}', 'visible')"> Viditelné</label>
-            </div>
-          ` : ''}
-        </div>
-      `).join('');
-    }
-
-    function renderAlmanac() {
-      const container = document.getElementById('almanac-container');
-      if (!container) return;
-
-      const isAdmin = currentUser && currentUser.role === 'ADMIN';
-      const searchVal = (document.getElementById('almanac-search')?.value || '').trim().toLowerCase();
-      const teamVal = document.getElementById('almanac-team-filter')?.value || 'ALL';
+      const searchVal = (document.getElementById('char-search')?.value || '').trim().toLowerCase();
+      const teamVal = document.getElementById('char-team-filter')?.value || 'ALL';
+      const scriptVal = document.getElementById('char-script-filter')?.value || 'ALL';
 
       let list = isAdmin ? characters : characters.filter(c => c.visible !== false);
 
       if (teamVal !== 'ALL') {
         list = list.filter(c => (c.team || '').toLowerCase() === teamVal);
       }
+      if (scriptVal === 'ON_SCRIPT') {
+        list = list.filter(c => c.onScript !== false);
+      } else if (scriptVal === 'OFF_SCRIPT') {
+        list = list.filter(c => c.onScript === false);
+      }
       if (searchVal) {
         list = list.filter(c =>
           (c.name || '').toLowerCase().includes(searchVal) ||
-          (c.ability || '').toLowerCase().includes(searchVal)
+          (c.ability || '').toLowerCase().includes(searchVal) ||
+          (Array.isArray(c.longDesc) && c.longDesc.some(b => b.toLowerCase().includes(searchVal)))
         );
       }
 
       if (list.length === 0) {
-        container.innerHTML = `<div class="text-center text-gray-500 py-12 bg-gray-900/40 border border-gray-800 rounded-xl">Pro tento filtr nejsou k dispozici žádné postavy.</div>`;
+        container.innerHTML = `<div class="col-span-full text-center text-gray-500 py-12 bg-gray-900/40 border border-gray-800 rounded-xl">Pro zadaný filtr nebyly nalezeny žádné postavy.</div>`;
         return;
       }
 
-      // Dvousloupcové rozvržení připomínající stránku almanachu
-      container.innerHTML = `
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          ${list.map(c => {
-            const bullets = Array.isArray(c.longDesc) ? c.longDesc : [];
-            const examples = Array.isArray(c.examples) ? c.examples : [];
-            const howToRun = Array.isArray(c.howToRun) ? c.howToRun : [];
+      container.innerHTML = list.map(c => {
+        const bullets = Array.isArray(c.longDesc) ? c.longDesc : [];
+        const examples = Array.isArray(c.examples) ? c.examples : [];
+        const howToRun = Array.isArray(c.howToRun) ? c.howToRun : [];
+        const isOffScript = c.onScript === false;
+        const isHidden = c.visible === false;
 
-            return `
-              <article onclick="openCharDetailModal('${c.id}')" class="bg-gray-900/75 border border-yellow-600/30 hover:border-yellow-500/70 rounded-2xl p-6 shadow-xl cursor-pointer transition flex flex-col">
-                
-                <!-- Horní část: Žeton vlevo + schopnost + volitelný citát vpravo -->
-                <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center pb-5 mb-5 border-b border-gray-800">
-                  <div class="sm:col-span-4 flex flex-col items-center text-center">
-                    ${c.image
-                      ? `<img src="${c.image}" alt="${c.name}" class="w-24 h-24 object-contain rounded-full border-2 border-yellow-500/40 bg-black/60 p-1.5 shadow-md">`
-                      : `<div class="w-24 h-24 rounded-full bg-gray-800 border-2 border-yellow-500/40 flex items-center justify-center text-yellow-400 magic-font text-3xl font-bold">${(c.name || '?').charAt(0)}</div>`
-                    }
-                    <h3 class="text-lg font-bold text-white magic-font mt-2">${c.name}</h3>
-                    <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border border-gray-700 bg-gray-800 text-yellow-400 uppercase mt-1">${c.team || 'role'}</span>
-                  </div>
+        return `
+          <article onclick="openCharDetailModal('${c.id}')" class="border ${isOffScript ? 'border-gray-800/60 opacity-60 bg-gray-950/30' : 'border-yellow-600/30 bg-gray-900/75 hover:border-yellow-500/70'} rounded-2xl p-6 shadow-xl cursor-pointer transition flex flex-col justify-between relative">
+            
+            ${isAdmin ? `
+              <div onclick="event.stopPropagation()" class="absolute top-4 right-4 z-10 flex gap-2 bg-black/70 px-2.5 py-1 rounded-lg border border-gray-800">
+                <button onclick="openEditCharModal('${c.id}')" class="text-yellow-400 hover:text-yellow-300 text-xs p-1" title="Upravit postavu"><i class="fa-solid fa-pen"></i></button>
+                <button onclick="deleteCharacter('${c.id}')" class="text-red-400 hover:text-red-300 text-xs p-1" title="Odstranit postavu"><i class="fa-solid fa-trash"></i></button>
+              </div>
+            ` : ''}
 
-                  <div class="sm:col-span-8 grid grid-cols-1 ${c.flavor ? 'md:grid-cols-2' : ''} gap-3 text-xs leading-relaxed">
-                    <div class="bg-black/40 border border-gray-800/90 rounded-xl p-3">
-                      <div class="text-[10px] uppercase tracking-wider text-yellow-500/90 font-bold mb-1">Schopnost</div>
-                      <p class="text-gray-200">${c.ability || 'Bez popisu schopnosti.'}</p>
-                    </div>
-                    ${c.flavor ? `
-                      <div class="bg-black/25 border border-gray-800/60 rounded-xl p-3 italic text-gray-400 flex items-center">
-                        "${c.flavor}"
-                      </div>
-                    ` : ''}
-                  </div>
+            <div>
+              <!-- Horní část almanachu: Žeton vlevo + schopnost + volitelný citát -->
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center pb-5 mb-5 border-b border-gray-800 ${isAdmin ? 'pt-4 sm:pt-2' : ''}">
+                <div class="sm:col-span-4 flex flex-col items-center text-center">
+                  ${c.image
+                    ? `<img src="${c.image}" alt="${c.name}" class="w-24 h-24 object-contain rounded-full border-2 border-yellow-500/40 bg-black/60 p-1.5 shadow-md">`
+                    : `<div class="w-24 h-24 rounded-full bg-gray-800 border-2 border-yellow-500/40 flex items-center justify-center text-yellow-400 magic-font text-3xl font-bold">${(c.name || '?').charAt(0)}</div>`
+                  }
+                  <h3 class="text-lg font-bold text-white magic-font mt-2">${c.name}</h3>
+                  <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border border-gray-700 bg-gray-800 text-yellow-400 uppercase mt-1">${c.team || 'role'}</span>
                 </div>
 
-                <!-- Hlavní text almanachu -->
-                <div class="space-y-4 text-sm text-gray-300 leading-relaxed flex-grow">
-                  <div class="font-semibold text-white">
-                    ${c.name} – ${c.ability || 'podrobnosti role'}
+                <div class="sm:col-span-8 grid grid-cols-1 ${c.flavor ? 'md:grid-cols-2' : ''} gap-3 text-xs leading-relaxed ${isAdmin ? 'sm:pr-12' : ''}">
+                  <div class="bg-black/40 border border-gray-800/90 rounded-xl p-3">
+                    <div class="text-[10px] uppercase tracking-wider text-yellow-500/90 font-bold mb-1">Schopnost</div>
+                    <p class="text-gray-200">${c.ability || 'Bez popisu schopnosti.'}</p>
                   </div>
-
-                  ${bullets.length > 0 ? `
-                    <ul class="list-disc pl-5 space-y-1.5 text-xs md:text-sm text-gray-300">
-                      ${bullets.map(b => `<li>${b}</li>`).join('')}
-                    </ul>
-                  ` : `<p class="text-xs text-gray-500 italic">Zatím nejsou vyplněny odrážky podrobností.</p>`}
-
-                  ${examples.length > 0 ? `
-                    <div class="pt-2">
-                      <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-1.5">Příklady</h4>
-                      <div class="space-y-2 text-xs text-gray-300">
-                        ${examples.map(ex => `<p class="bg-black/35 border-l-2 border-yellow-600/50 pl-3 py-1">${ex}</p>`).join('')}
-                      </div>
-                    </div>
-                  ` : ''}
-
-                  ${howToRun.length > 0 ? `
-                    <div class="pt-2">
-                      <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-1.5">Jak vést hru</h4>
-                      <div class="space-y-2 text-xs text-gray-300">
-                        ${howToRun.map(step => `<p>${step}</p>`).join('')}
-                      </div>
+                  ${c.flavor ? `
+                    <div class="bg-black/25 border border-gray-800/60 rounded-xl p-3 italic text-gray-400 flex items-center">
+                      "${c.flavor}"
                     </div>
                   ` : ''}
                 </div>
+              </div>
 
-              </article>
-            `;
-          }).join('')}
-        </div>
-      `;
+              <!-- Hlavní text almanachu -->
+              <div class="space-y-4 text-sm text-gray-300 leading-relaxed mb-4">
+                <div class="font-semibold text-white">
+                  ${c.name} – ${c.ability || 'podrobnosti role'}
+                </div>
+
+                ${bullets.length > 0 ? `
+                  <ul class="list-disc pl-5 space-y-1.5 text-xs md:text-sm text-gray-300">
+                    ${bullets.map(b => `<li>${b}</li>`).join('')}
+                  </ul>
+                ` : `<p class="text-xs text-gray-500 italic">Zatím nejsou vyplněny odrážky podrobností.</p>`}
+
+                ${examples.length > 0 ? `
+                  <div class="pt-2">
+                    <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-1.5">Příklady</h4>
+                    <div class="space-y-2 text-xs text-gray-300">
+                      ${examples.map(ex => `<p class="bg-black/35 border-l-2 border-yellow-600/50 pl-3 py-1">${ex}</p>`).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+
+                ${howToRun.length > 0 ? `
+                  <div class="pt-2">
+                    <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-1.5">Jak vést hru</h4>
+                    <div class="space-y-2 text-xs text-gray-300">
+                      ${howToRun.map(step => `<p>${step}</p>`).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Spodní lišta pro Admina: Na scriptu & Viditelné -->
+            ${isAdmin ? `
+              <div onclick="event.stopPropagation()" class="border-t border-gray-800 pt-3 mt-2 flex justify-between items-center text-xs">
+                <label class="flex items-center gap-1.5 cursor-pointer text-gray-300 hover:text-white">
+                  <input type="checkbox" ${!isOffScript ? 'checked' : ''} onchange="toggleCharacterProp('${c.id}', 'onScript')" class="accent-yellow-500"> Na scriptu
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer ${isHidden ? 'text-red-400' : 'text-gray-300'} hover:text-white">
+                  <input type="checkbox" ${!isHidden ? 'checked' : ''} onchange="toggleCharacterProp('${c.id}', 'visible')" class="accent-yellow-500"> Viditelné
+                </label>
+              </div>
+            ` : ''}
+
+          </article>
+        `;
+      }).join('');
     }
   </script>
 </head>
@@ -1358,7 +1352,6 @@
       <button onclick="switchTab('players')" id="tab-btn-players" class="tab-btn py-3 px-5 border-b-2 font-medium text-sm border-transparent text-gray-400 hover:text-gray-200 whitespace-nowrap">Studenti</button>
       <button onclick="switchTab('leaderboard')" id="tab-btn-leaderboard" class="tab-btn py-3 px-5 border-b-2 font-medium text-sm border-transparent text-gray-400 hover:text-gray-200 whitespace-nowrap">Bodování kolejí</button>
       <button onclick="switchTab('polls')" id="tab-btn-polls" class="tab-btn py-3 px-5 border-b-2 font-medium text-sm border-transparent text-gray-400 hover:text-gray-200 whitespace-nowrap">Hlasování & Ankety</button>
-      <button onclick="switchTab('almanac')" id="tab-btn-almanac" class="tab-btn py-3 px-5 border-b-2 font-medium text-sm border-transparent text-gray-400 hover:text-gray-200 whitespace-nowrap">Almanach</button>
     </nav>
 
     <main class="flex-grow p-6 max-w-7xl mx-auto w-full">
@@ -1367,7 +1360,31 @@
           <label class="block text-sm font-semibold text-yellow-400 mb-2">Nahrát JSON Script postav:</label>
           <input type="file" accept=".json" onchange="uploadCharactersScript(event)" class="text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-yellow-500 file:text-black hover:file:bg-yellow-400 cursor-pointer">
         </div>
-        <div id="characters-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
+          <div>
+            <h2 class="text-2xl font-bold gold-text magic-font">Almanach postav & Script</h2>
+            <p class="text-xs text-gray-400 mt-1">Kliknutím na postavu otevřeš detailní okno.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <input type="text" id="char-search" oninput="renderCharacters()" placeholder="Hledat postavu..." class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-500 focus:outline-none">
+            <select id="char-team-filter" onchange="renderCharacters()" class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-500 focus:outline-none">
+              <option value="ALL">Všechny týmy</option>
+              <option value="townsfolk">Měšťani (Townsfolk)</option>
+              <option value="outsider">Podivíni (Outsider)</option>
+              <option value="minion">Přisluhovači (Minion)</option>
+              <option value="demon">Démoni (Demon)</option>
+              <option value="traveller">Traveller</option>
+            </select>
+            <select id="char-script-filter" onchange="renderCharacters()" class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-500 focus:outline-none">
+              <option value="ALL">Všechny (na i mimo script)</option>
+              <option value="ON_SCRIPT">Pouze na scriptu</option>
+              <option value="OFF_SCRIPT">Mimo script</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="characters-container" class="grid grid-cols-1 lg:grid-cols-2 gap-8"></div>
       </div>
 
       <div id="tab-content-items" class="tab-content hidden">
@@ -1427,39 +1444,10 @@
         <h2 class="text-xl font-bold mb-4 magic-font">Aktivní hlasování</h2>
         <div id="polls-list"></div>
       </div>
-
-      <div id="tab-content-polls" class="tab-content hidden">
-        <div id="poll-admin-btn-area" class="hidden mb-6">
-          <button onclick="openPollModal()" class="gold-bg text-black font-bold px-5 py-2.5 rounded-lg hover:opacity-90 transition text-sm flex items-center gap-2"><i class="fa-solid fa-plus"></i> Vytvořit novou anketu</button>
-        </div>
-        <h2 class="text-xl font-bold mb-4 magic-font">Aktivní hlasování</h2>
-        <div id="polls-list"></div>
-      </div>
-
-      <div id="tab-content-almanac" class="tab-content hidden">
-        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
-          <div>
-            <h2 class="text-2xl font-bold gold-text magic-font">Almanach postav</h2>
-            <p class="text-xs text-gray-400 mt-1">Kliknutím na postavu otevřeš detailní okno.</p>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <input type="text" id="almanac-search" oninput="renderAlmanac()" placeholder="Hledat postavu..." class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-500 focus:outline-none">
-            <select id="almanac-team-filter" onchange="renderAlmanac()" class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-500 focus:outline-none">
-              <option value="ALL">Všechny postavy</option>
-              <option value="townsfolk">Měšťani</option>
-              <option value="outsider">Podivíni</option>
-              <option value="minion">Přisluhovači</option>
-              <option value="demon">Démoni</option>
-              <option value="traveller">Traveller</option>
-            </select>
-          </div>
-        </div>
-        <div id="almanac-container" class="space-y-8"></div>
-      </div>
     </main>
   </div>
 
-<!-- MODAL: DETAIL POSTAVY (PRO VŠECHNY) -->
+  <!-- MODAL: DETAIL POSTAVY (PRO VŠECHNY) -->
   <div id="char-detail-modal" onclick="closeCharDetailModal()" class="fixed inset-0 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden overflow-y-auto">
     <div onclick="event.stopPropagation()" class="w-full max-w-2xl my-auto flex flex-col items-center relative pt-4 pb-6">
       
