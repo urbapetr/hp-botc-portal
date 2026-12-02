@@ -244,6 +244,7 @@
         activeBtn.classList.remove('border-transparent', 'text-gray-400');
         activeBtn.classList.add('border-yellow-500', 'text-yellow-400');
       }
+      if (tab === 'almanac') renderAlmanac();
       renderCurrentTab();
     }
 
@@ -258,6 +259,7 @@
       if (activeTab === 'players') renderPlayers();
       if (activeTab === 'leaderboard') renderLeaderboard();
       if (activeTab === 'polls') renderPolls();
+      if (activeTab === 'almanac') renderAlmanac();
     }
 
     // --- ITEMY ---
@@ -1214,6 +1216,104 @@
         </div>
       `).join('');
     }
+
+    function renderAlmanac() {
+      const container = document.getElementById('almanac-container');
+      if (!container) return;
+
+      const isAdmin = currentUser && currentUser.role === 'ADMIN';
+      const searchVal = (document.getElementById('almanac-search')?.value || '').trim().toLowerCase();
+      const teamVal = document.getElementById('almanac-team-filter')?.value || 'ALL';
+
+      let list = isAdmin ? characters : characters.filter(c => c.visible !== false);
+
+      if (teamVal !== 'ALL') {
+        list = list.filter(c => (c.team || '').toLowerCase() === teamVal);
+      }
+      if (searchVal) {
+        list = list.filter(c =>
+          (c.name || '').toLowerCase().includes(searchVal) ||
+          (c.ability || '').toLowerCase().includes(searchVal)
+        );
+      }
+
+      if (list.length === 0) {
+        container.innerHTML = `<div class="text-center text-gray-500 py-12 bg-gray-900/40 border border-gray-800 rounded-xl">Pro tento filtr nejsou k dispozici žádné postavy.</div>`;
+        return;
+      }
+
+      // Dvousloupcové rozvržení připomínající stránku almanachu
+      container.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          ${list.map(c => {
+            const bullets = Array.isArray(c.longDesc) ? c.longDesc : [];
+            const examples = Array.isArray(c.examples) ? c.examples : [];
+            const howToRun = Array.isArray(c.howToRun) ? c.howToRun : [];
+
+            return `
+              <article onclick="openCharDetailModal('${c.id}')" class="bg-gray-900/75 border border-yellow-600/30 hover:border-yellow-500/70 rounded-2xl p-6 shadow-xl cursor-pointer transition flex flex-col">
+                
+                <!-- Horní část: Žeton vlevo + schopnost + volitelný citát vpravo -->
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center pb-5 mb-5 border-b border-gray-800">
+                  <div class="sm:col-span-4 flex flex-col items-center text-center">
+                    ${c.image
+                      ? `<img src="${c.image}" alt="${c.name}" class="w-24 h-24 object-contain rounded-full border-2 border-yellow-500/40 bg-black/60 p-1.5 shadow-md">`
+                      : `<div class="w-24 h-24 rounded-full bg-gray-800 border-2 border-yellow-500/40 flex items-center justify-center text-yellow-400 magic-font text-3xl font-bold">${(c.name || '?').charAt(0)}</div>`
+                    }
+                    <h3 class="text-lg font-bold text-white magic-font mt-2">${c.name}</h3>
+                    <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border border-gray-700 bg-gray-800 text-yellow-400 uppercase mt-1">${c.team || 'role'}</span>
+                  </div>
+
+                  <div class="sm:col-span-8 grid grid-cols-1 ${c.flavor ? 'md:grid-cols-2' : ''} gap-3 text-xs leading-relaxed">
+                    <div class="bg-black/40 border border-gray-800/90 rounded-xl p-3">
+                      <div class="text-[10px] uppercase tracking-wider text-yellow-500/90 font-bold mb-1">Schopnost</div>
+                      <p class="text-gray-200">${c.ability || 'Bez popisu schopnosti.'}</p>
+                    </div>
+                    ${c.flavor ? `
+                      <div class="bg-black/25 border border-gray-800/60 rounded-xl p-3 italic text-gray-400 flex items-center">
+                        "${c.flavor}"
+                      </div>
+                    ` : ''}
+                  </div>
+                </div>
+
+                <!-- Hlavní text almanachu -->
+                <div class="space-y-4 text-sm text-gray-300 leading-relaxed flex-grow">
+                  <div class="font-semibold text-white">
+                    ${c.name} – ${c.ability || 'podrobnosti role'}
+                  </div>
+
+                  ${bullets.length > 0 ? `
+                    <ul class="list-disc pl-5 space-y-1.5 text-xs md:text-sm text-gray-300">
+                      ${bullets.map(b => `<li>${b}</li>`).join('')}
+                    </ul>
+                  ` : `<p class="text-xs text-gray-500 italic">Zatím nejsou vyplněny odrážky podrobností.</p>`}
+
+                  ${examples.length > 0 ? `
+                    <div class="pt-2">
+                      <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-1.5">Příklady</h4>
+                      <div class="space-y-2 text-xs text-gray-300">
+                        ${examples.map(ex => `<p class="bg-black/35 border-l-2 border-yellow-600/50 pl-3 py-1">${ex}</p>`).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+
+                  ${howToRun.length > 0 ? `
+                    <div class="pt-2">
+                      <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-1.5">Jak vést hru</h4>
+                      <div class="space-y-2 text-xs text-gray-300">
+                        ${howToRun.map(step => `<p>${step}</p>`).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+
+              </article>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
   </script>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -1258,6 +1358,7 @@
       <button onclick="switchTab('players')" id="tab-btn-players" class="tab-btn py-3 px-5 border-b-2 font-medium text-sm border-transparent text-gray-400 hover:text-gray-200 whitespace-nowrap">Studenti</button>
       <button onclick="switchTab('leaderboard')" id="tab-btn-leaderboard" class="tab-btn py-3 px-5 border-b-2 font-medium text-sm border-transparent text-gray-400 hover:text-gray-200 whitespace-nowrap">Bodování kolejí</button>
       <button onclick="switchTab('polls')" id="tab-btn-polls" class="tab-btn py-3 px-5 border-b-2 font-medium text-sm border-transparent text-gray-400 hover:text-gray-200 whitespace-nowrap">Hlasování & Ankety</button>
+      <button onclick="switchTab('almanac')" id="tab-btn-almanac" class="tab-btn py-3 px-5 border-b-2 font-medium text-sm border-transparent text-gray-400 hover:text-gray-200 whitespace-nowrap">Almanach</button>
     </nav>
 
     <main class="flex-grow p-6 max-w-7xl mx-auto w-full">
@@ -1325,6 +1426,35 @@
         </div>
         <h2 class="text-xl font-bold mb-4 magic-font">Aktivní hlasování</h2>
         <div id="polls-list"></div>
+      </div>
+
+      <div id="tab-content-polls" class="tab-content hidden">
+        <div id="poll-admin-btn-area" class="hidden mb-6">
+          <button onclick="openPollModal()" class="gold-bg text-black font-bold px-5 py-2.5 rounded-lg hover:opacity-90 transition text-sm flex items-center gap-2"><i class="fa-solid fa-plus"></i> Vytvořit novou anketu</button>
+        </div>
+        <h2 class="text-xl font-bold mb-4 magic-font">Aktivní hlasování</h2>
+        <div id="polls-list"></div>
+      </div>
+
+      <div id="tab-content-almanac" class="tab-content hidden">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
+          <div>
+            <h2 class="text-2xl font-bold gold-text magic-font">Almanach postav</h2>
+            <p class="text-xs text-gray-400 mt-1">Kliknutím na postavu otevřeš detailní okno.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <input type="text" id="almanac-search" oninput="renderAlmanac()" placeholder="Hledat postavu..." class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-500 focus:outline-none">
+            <select id="almanac-team-filter" onchange="renderAlmanac()" class="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-500 focus:outline-none">
+              <option value="ALL">Všechny postavy</option>
+              <option value="townsfolk">Měšťani</option>
+              <option value="outsider">Podivíni</option>
+              <option value="minion">Přisluhovači</option>
+              <option value="demon">Démoni</option>
+              <option value="traveller">Traveller</option>
+            </select>
+          </div>
+        </div>
+        <div id="almanac-container" class="space-y-8"></div>
       </div>
     </main>
   </div>
