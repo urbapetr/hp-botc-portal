@@ -1130,6 +1130,10 @@
 
       document.getElementById('edit-char-name').value = char.name;
       document.getElementById('edit-char-short').value = char.ability || '';
+      const imgUrlInput = document.getElementById('edit-char-image-url');
+      const imgFileInput = document.getElementById('edit-char-image-file');
+      if (imgUrlInput) imgUrlInput.value = char.image || '';
+      if (imgFileInput) imgFileInput.value = '';
 
       const bulletsContainer = document.getElementById('edit-char-bullets-container');
       bulletsContainer.innerHTML = '';
@@ -1168,6 +1172,8 @@
       if (char) {
         char.name = document.getElementById('edit-char-name').value.trim();
         char.ability = document.getElementById('edit-char-short').value.trim();
+        const imgUrlInput = document.getElementById('edit-char-image-url');
+        if (imgUrlInput) char.image = imgUrlInput.value.trim();
 
         const bulletInputs = document.querySelectorAll('.char-bullet-input');
         const updatedBullets = [];
@@ -1181,6 +1187,277 @@
         closeEditCharModal();
         renderCharacters();
       }
+    }
+
+
+    // --- IMPORT ALMANACHU Z GOOGLE DOCS ---
+    function extractGoogleDocId(url) {
+      if (!url) return null;
+      const match = url.match(/\/document\/d\/([a-zA-Z0-9-_]+)/);
+      return match ? match[1] : null;
+    }
+
+    async function fetchGoogleDocHtml(docId) {
+      const exportUrl = `https://docs.google.com/document/d/${docId}/export?format=html`;
+      const attempts = [
+        () => fetch(exportUrl),
+        () => fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(exportUrl)}`),
+        () => fetch(`https://corsproxy.io/?${encodeURIComponent(exportUrl)}`)
+      ];
+
+      let lastErr = null;
+      for (const attempt of attempts) {
+        try {
+          const res = await attempt();
+          if (res && res.ok) {
+            const text = await res.text();
+            if (text && text.trim().length > 0 && !text.includes('ServiceLogin')) {
+              return text;
+            }
+          }
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error('Nepodařilo se stáhnout obsah dokumentu. Zkontrolujte, že je dokument nastaven jako veřejný (Kdokoliv s odkazem může číst).');
+    }
+
+    function detectTeamFromText(text, currentTeam) {
+      const t = (text || '').toLowerCase();
+      if (t.includes('townsfolk') || t.includes('měšťan') || t.includes('měšťani')) return 'townsfolk';
+      if (t.includes('outsider') || t.includes('podivín') || t.includes('podivíni')) return 'outsider';
+      if (t.includes('minion') || t.includes('přisluhovač') || t.includes('přisluhovači') || t.includes('smrtijed')) return 'minion';
+      if (t.includes('demon') || t.includes('démon') || t.includes('démoni')) return 'demon';
+      if (t.includes('traveller') || t.includes('cestovatel')) return 'traveller';
+      return currentTeam || 'townsfolk';
+    }
+
+    function parseAlmanacHtml(htmlString) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(htmlString, 'text/html');
+      const body = doc.body;
+      if (!body) return [];
+
+      const parsedChars = [];
+      let currentTeam = 'townsfolk';
+      let currentChar = null;
+      let currentSection = 'body'; // 'body' | 'examples' | 'howToRun'
+
+      const finalizeChar = () => {
+        if (!currentChar || !currentChar.name) return;
+        currentChar.ability = (currentChar.ability || '').trim();
+        currentChar.flavor = (currentChar.flavor || '').trim();
+        currentChar.longDesc = (currentChar.longDesc || []).map(s => s.trim()).filter(Boolean);
+        currentChar.examples = (currentChar.examples || []).map(s => s.trim()).filter(Boolean);
+        currentChar.howToRun = (currentChar.howToRun || []).map(s => s.trim()).filter(Boolean);
+        if (!currentChar.ability && currentChar.longDesc.length > 0) {
+          currentChar.ability = currentChar.longDesc.shift();
+        }
+        parsedChars.push(currentChar);
+        currentChar = null;
+        currentSection = 'body';
+      };
+
+      const walk = (node) => {
+        for (const child of Array.from(node.childNodes)) {
+          if (child.nodeType !== Node.ELEMENT_NODE) continue;
+          const tag = child.tagName.toLowerCase();
+          const rawText = (child.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!rawText) continue;
+
+          // Team headings detection
+          if (/^(měšťan|měšťani|townsfolk|podivín|podivíni|outsider|přisluhovač|přisluhovači|minion|démon|démoni|demon|traveller)/i.test(rawText) && rawText.length < 40) {
+            finalizeChar();
+            currentTeam = detectTeamFromText(rawText, currentTeam);
+            continue;
+          }
+
+          const isHeading = /^h[1-4]$/.test(tag);
+          if (isHeading) {
+            const lower = rawText.toLowerCase();
+            if (lower.startsWith('příklad') || lower === 'příklady' || lower === 'examples') {
+              currentSection = 'examples';
+              continue;
+            }
+            if (lower.startsWith('jak vést') || lower.startsWith('vedení hry') || lower === 'how to run') {
+              currentSection = 'howToRun';
+              continue;
+            }
+            if (lower.startsWith('úvod') || lower.startsWith('o scénáři') || lower.startsWith('almanach')) {
+              finalizeChar();
+              continue;
+            }
+
+            finalizeChar();
+            let charName = rawText;
+            let charTeam = currentTeam;
+            const parenMatch = rawText.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+            if (parenMatch) {
+              charName = parenMatch[1].trim();
+              charTeam = detectTeamFromText(parenMatch[2], currentTeam);
+            }
+            currentChar = {
+              id: 'char_' + charName.toLowerCase().replace(/[^a-z0-9áčďéěíňóřšťúůýž]+/gi, '_') + '_' + (parsedChars.length + 1),
+              name: charName,
+              team: charTeam,
+              ability: '',
+              longDesc: [],
+              flavor: '',
+              examples: [],
+              howToRun: [],
+              image: '',
+              onScript: true,
+              visible: true
+            };
+            continue;
+          }
+
+          if (!currentChar) {
+            walk(child);
+            continue;
+          }
+
+          if (tag === 'ul' || tag === 'ol') {
+            const items = Array.from(child.querySelectorAll('li'))
+              .map(li => (li.textContent || '').replace(/\s+/g, ' ').trim())
+              .filter(Boolean);
+            if (currentSection === 'examples') {
+              currentChar.examples.push(...items);
+            } else if (currentSection === 'howToRun') {
+              currentChar.howToRun.push(...items);
+            } else {
+              currentChar.longDesc.push(...items);
+            }
+            continue;
+          }
+
+          if (tag === 'p' || tag === 'div' || tag === 'blockquote') {
+            const lower = rawText.toLowerCase();
+            if (lower === 'příklady' || lower === 'příklad') {
+              currentSection = 'examples';
+              continue;
+            }
+            if (lower === 'jak vést hru' || lower === 'jak vést') {
+              currentSection = 'howToRun';
+              continue;
+            }
+
+            // Detect quote / flavor text
+            const isQuote =
+              (rawText.startsWith('„') && rawText.endsWith('“')) ||
+              (rawText.startsWith('"') && rawText.endsWith('"')) ||
+              (rawText.startsWith('„') && rawText.includes('“'));
+
+            if (isQuote && !currentChar.flavor) {
+              currentChar.flavor = rawText.replace(/^[„"\s]+|[“"\s]+$/g, '').trim();
+              continue;
+            }
+
+            // First substantive paragraph becomes ability if not yet set
+            if (!currentChar.ability && currentSection === 'body') {
+              const prefix = currentChar.name.toLowerCase() + ' – ';
+              const prefixDash = currentChar.name.toLowerCase() + ' - ';
+              let abText = rawText;
+              if (abText.toLowerCase().startsWith(prefix)) {
+                abText = abText.slice(prefix.length).trim();
+              } else if (abText.toLowerCase().startsWith(prefixDash)) {
+                abText = abText.slice(prefixDash.length).trim();
+              }
+              currentChar.ability = abText;
+              continue;
+            }
+
+            if (currentSection === 'examples') {
+              currentChar.examples.push(rawText);
+            } else if (currentSection === 'howToRun') {
+              currentChar.howToRun.push(rawText);
+            } else {
+              currentChar.longDesc.push(rawText);
+            }
+          }
+        }
+      };
+
+      walk(body);
+      finalizeChar();
+      return parsedChars;
+    }
+
+    async function importCharactersFromAlmanac() {
+      if (!currentUser || currentUser.role !== 'ADMIN') return;
+      const inputEl = document.getElementById('almanac-url-input');
+      const modeEl = document.getElementById('almanac-import-mode');
+      const statusEl = document.getElementById('almanac-import-status');
+      const url = (inputEl ? inputEl.value : '').trim();
+      const docId = extractGoogleDocId(url);
+
+      if (!docId) {
+        alert('Zadejte platný odkaz na Google Dokument (např. https://docs.google.com/document/d/...).');
+        return;
+      }
+
+      if (statusEl) {
+        statusEl.textContent = 'Načítám a zpracovávám almanach...';
+        statusEl.className = 'text-xs text-yellow-400 mt-2';
+      }
+
+      try {
+        const htmlContent = await fetchGoogleDocHtml(docId);
+        const imported = parseAlmanacHtml(htmlContent);
+
+        if (!imported || imported.length === 0) {
+          throw new Error('V dokumentu se nepodařilo rozpoznat žádné postavy. Ujistěte se, že názvy postav jsou formátovány jako nadpisy (H1–H4).');
+        }
+
+        const existingByName = new Map(
+          characters.map(c => [(c.name || '').trim().toLowerCase(), c])
+        );
+
+        const merged = imported.map(item => {
+          const prev = existingByName.get((item.name || '').trim().toLowerCase());
+          return {
+            ...item,
+            id: prev ? prev.id : item.id,
+            image: prev && prev.image ? prev.image : '',
+            onScript: prev ? prev.onScript : true,
+            visible: prev ? prev.visible : true
+          };
+        });
+
+        if (modeEl && modeEl.value === 'merge') {
+          const importedNames = new Set(merged.map(c => (c.name || '').trim().toLowerCase()));
+          const keptOld = characters.filter(c => !importedNames.has((c.name || '').trim().toLowerCase()));
+          characters = [...merged, ...keptOld];
+        } else {
+          characters = merged;
+        }
+
+        await saveState();
+        renderCharacters();
+
+        if (statusEl) {
+          statusEl.textContent = `Úspěšně načteno ${imported.length} postav z almanachu. Obrázky si můžeš doplnit ručně u jednotlivých karet.`;
+          statusEl.className = 'text-xs text-green-400 mt-2';
+        }
+      } catch (err) {
+        console.error('Chyba importu almanachu:', err);
+        if (statusEl) {
+          statusEl.textContent = 'Chyba: ' + (err.message || err);
+          statusEl.className = 'text-xs text-red-400 mt-2';
+        }
+        alert('Nepodařilo se načíst almanach: ' + (err.message || err));
+      }
+    }
+
+    function handleEditCharImageUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        const urlInput = document.getElementById('edit-char-image-url');
+        if (urlInput) urlInput.value = evt.target.result;
+      };
+      reader.readAsDataURL(file);
     }
 
     function renderCharacters() {
@@ -1356,9 +1633,26 @@
 
     <main class="flex-grow p-6 max-w-7xl mx-auto w-full">
       <div id="tab-content-characters" class="tab-content">
-        <div id="char-upload-admin-area" class="hidden mb-6 p-4 bg-gray-900 border border-yellow-600/40 rounded-xl">
-          <label class="block text-sm font-semibold text-yellow-400 mb-2">Nahrát JSON Script postav:</label>
-          <input type="file" accept=".json" onchange="uploadCharactersScript(event)" class="text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-yellow-500 file:text-black hover:file:bg-yellow-400 cursor-pointer">
+        <div id="char-upload-admin-area" class="hidden mb-6 p-4 bg-gray-900 border border-yellow-600/40 rounded-xl space-y-4">
+          <div>
+            <label class="block text-sm font-semibold text-yellow-400 mb-2">Načíst postavy z veřejného almanachu (Google Dokument):</label>
+            <div class="flex flex-col md:flex-row gap-2">
+              <input type="url" id="almanac-url-input" value="https://docs.google.com/document/d/1F0_5aKFOgVJc5N6QdSh2Pa1o-Yhh_b34wDDRQllStNo/edit?tab=t.0#heading=h.z7hnbdyn2gfm" placeholder="https://docs.google.com/document/d/..." class="flex-grow bg-black border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-500 focus:outline-none">
+              <select id="almanac-import-mode" class="bg-black border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-500 focus:outline-none">
+                <option value="replace">Přepsat aktuální seznam</option>
+                <option value="merge">Sloučit se stávajícími</option>
+              </select>
+              <button type="button" onclick="importCharactersFromAlmanac()" class="gold-bg text-black font-bold px-4 py-2 rounded-lg hover:opacity-90 transition text-sm whitespace-nowrap flex items-center justify-center gap-2">
+                <i class="fa-solid fa-file-import"></i> Načíst almanach
+              </button>
+            </div>
+            <p class="text-xs text-gray-400 mt-1.5">Načte názvy postav, schopnosti, citáty a podrobnosti. Obrázky zůstanou prázdné a můžeš je pak u každé karty doplnit ručně tlačítkem úprav.</p>
+            <div id="almanac-import-status" class="text-xs hidden mt-1"></div>
+          </div>
+          <div class="border-t border-gray-800 pt-3">
+            <label class="block text-xs font-semibold text-gray-400 mb-1.5">Alternativně nahrát JSON Script postav:</label>
+            <input type="file" accept=".json" onchange="uploadCharactersScript(event)" class="text-xs text-gray-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-gray-800 file:text-yellow-400 hover:file:bg-gray-700 cursor-pointer">
+          </div>
         </div>
 
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
@@ -1495,6 +1789,11 @@
         <div>
           <label class="block text-xs text-gray-400 mb-1">Název postavy</label>
           <input type="text" id="edit-char-name" class="w-full bg-black border border-gray-700 rounded p-2.5 text-sm text-white focus:border-yellow-500 focus:outline-none" required>
+        </div>
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">Obrázek postavy (ruční nahrání nebo URL)</label>
+          <input type="file" id="edit-char-image-file" accept="image/*" onchange="handleEditCharImageUpload(event)" class="w-full text-xs text-gray-400 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-yellow-500 file:text-black hover:file:bg-yellow-400 cursor-pointer mb-2">
+          <input type="text" id="edit-char-image-url" placeholder="URL obrázku nebo data:image/..." class="w-full bg-black border border-gray-700 rounded p-2 text-xs text-white focus:border-yellow-500 focus:outline-none">
         </div>
         <div>
           <label class="block text-xs text-gray-400 mb-1">Krátký popis (na kartě)</label>
