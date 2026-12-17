@@ -1114,6 +1114,41 @@
         longContainer.innerHTML = `<li class="text-xs text-gray-500 italic">Žádný podrobný popis k této postavě není k dispozici.</li>`;
       }
 
+      const flavorBox = document.getElementById('detail-char-flavor-box');
+      const flavorEl = document.getElementById('detail-char-flavor');
+      if (flavorBox && flavorEl) {
+        if (char.flavor) {
+          flavorEl.textContent = `"${char.flavor}"`;
+          flavorBox.classList.remove('hidden');
+        } else {
+          flavorBox.classList.add('hidden');
+        }
+      }
+
+      const examplesBox = document.getElementById('detail-char-examples-box');
+      const examplesList = document.getElementById('detail-char-examples-list');
+      if (examplesBox && examplesList) {
+        const examples = Array.isArray(char.examples) ? char.examples : [];
+        if (examples.length > 0) {
+          examplesList.innerHTML = examples.map(ex => `<p class="bg-black/35 border-l-2 border-yellow-600/50 pl-3 py-1.5 text-sm text-gray-300 leading-relaxed">${ex}</p>`).join('');
+          examplesBox.classList.remove('hidden');
+        } else {
+          examplesBox.classList.add('hidden');
+        }
+      }
+
+      const howToRunBox = document.getElementById('detail-char-howtorun-box');
+      const howToRunList = document.getElementById('detail-char-howtorun-list');
+      if (howToRunBox && howToRunList) {
+        const howToRun = Array.isArray(char.howToRun) ? char.howToRun : [];
+        if (howToRun.length > 0) {
+          howToRunList.innerHTML = howToRun.map(step => `<p class="text-sm text-gray-300 leading-relaxed">${step}</p>`).join('');
+          howToRunBox.classList.remove('hidden');
+        } else {
+          howToRunBox.classList.add('hidden');
+        }
+      }
+
       document.getElementById('char-detail-modal').classList.remove('hidden');
     }
 
@@ -1587,35 +1622,11 @@
                 </div>
               </div>
 
-              <!-- Hlavní text almanachu -->
-              <div class="space-y-4 text-sm text-gray-300 leading-relaxed mb-4">
+              <!-- Zkrácený přehled na hlavní kartě (zbytek je v detailu po kliknutí) -->
+              <div class="text-sm text-gray-200 leading-relaxed mb-2">
                 <div class="font-semibold text-white">
                   ${c.name} – ${c.ability || 'podrobnosti role'}
                 </div>
-
-                ${bullets.length > 0 ? `
-                  <ul class="list-disc pl-5 space-y-1.5 text-xs md:text-sm text-gray-300">
-                    ${bullets.map(b => `<li>${b}</li>`).join('')}
-                  </ul>
-                ` : `<p class="text-xs text-gray-500 italic">Zatím nejsou vyplněny odrážky podrobností.</p>`}
-
-                ${examples.length > 0 ? `
-                  <div class="pt-2">
-                    <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-1.5">Příklady</h4>
-                    <div class="space-y-2 text-xs text-gray-300">
-                      ${examples.map(ex => `<p class="bg-black/35 border-l-2 border-yellow-600/50 pl-3 py-1">${ex}</p>`).join('')}
-                    </div>
-                  </div>
-                ` : ''}
-
-                ${howToRun.length > 0 ? `
-                  <div class="pt-2">
-                    <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-1.5">Jak vést hru</h4>
-                    <div class="space-y-2 text-xs text-gray-300">
-                      ${howToRun.map(step => `<p>${step}</p>`).join('')}
-                    </div>
-                  </div>
-                ` : ''}
               </div>
             </div>
 
@@ -1813,15 +1824,32 @@
       <div class="w-full bg-gray-900/95 border border-yellow-600/50 p-6 md:p-8 rounded-2xl shadow-2xl max-h-[55vh] overflow-y-auto">
         
         <!-- ŽLUTÁ NAHOŘE: Schopnost -->
-        <div class="bg-black/50 border border-yellow-500/20 rounded-xl p-4 mb-6">
+        <div class="bg-black/50 border border-yellow-500/20 rounded-xl p-4 mb-4">
           <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-1.5">Schopnost</h4>
           <p id="detail-char-short" class="text-sm md:text-base text-gray-100 leading-relaxed"></p>
+        </div>
+
+        <!-- Flavor citát -->
+        <div id="detail-char-flavor-box" class="bg-black/25 border border-gray-800/70 rounded-xl p-4 mb-6 hidden">
+          <p id="detail-char-flavor" class="text-sm italic text-gray-400 leading-relaxed"></p>
         </div>
 
         <!-- ŽLUTÁ DOLE: Podrobnosti & Pravidla -->
         <div>
           <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-3">Podrobnosti & Pravidla</h4>
           <ul id="detail-char-long-list" class="space-y-3"></ul>
+        </div>
+
+        <!-- Příklady -->
+        <div id="detail-char-examples-box" class="mt-6 pt-5 border-t border-gray-800 hidden">
+          <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-2.5">Příklady</h4>
+          <div id="detail-char-examples-list" class="space-y-2"></div>
+        </div>
+
+        <!-- Jak vést hru -->
+        <div id="detail-char-howtorun-box" class="mt-6 pt-5 border-t border-gray-800 hidden">
+          <h4 class="text-xs uppercase tracking-wider text-yellow-500 font-bold mb-2.5">Jak vést hru</h4>
+          <div id="detail-char-howtorun-list" class="space-y-2"></div>
         </div>
 
       </div>
