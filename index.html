@@ -1232,6 +1232,26 @@
       return currentTeam || 'townsfolk';
     }
 
+    function cleanAbilityStart(text, charName) {
+      let s = (text || '').replace(/\s+/g, ' ').trim();
+      const escapedName = (charName || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (escapedName) {
+        s = s.replace(new RegExp(`^${escapedName}\s*[-–—:]\s*`, 'i'), '').trim();
+      }
+      s = s.replace(/^schopnost\s*[:\-–—]\s*/i, '').trim();
+      return s;
+    }
+
+    function isFlavorText(text) {
+      const t = (text || '').trim();
+      return (
+        (t.startsWith('„') && t.endsWith('“')) ||
+        (t.startsWith('"') && t.endsWith('"')) ||
+        (t.startsWith('„') && t.includes('“')) ||
+        (t.startsWith('"') && t.includes('"'))
+      );
+    }
+
     function parseAlmanacHtml(htmlString) {
       const parser = new DOMParser();
       const doc = parser.parseFromString(htmlString, 'text/html');
@@ -1241,21 +1261,41 @@
       const parsedChars = [];
       let currentTeam = 'townsfolk';
       let currentChar = null;
-      let currentSection = 'body'; // 'body' | 'examples' | 'howToRun'
+      // Phases per character:
+      // 'ability'   -> od začátku postavy až do narazení na flavor (nebo nadpis Vysvětlení)
+      // 'postFlavor'-> po flavor, dokud nenarazíme na "Vysvětlení" / "Příklady" / "Jak vést hru" (nebo samostatný text/seznam za flavor)
+      // 'explanation'-> od "Vysvětlení:" dál (včetně Opilost a otrava, Po smrti, Příklady, Jak vést hru)
+      let phase = 'ability';
 
       const finalizeChar = () => {
         if (!currentChar || !currentChar.name) return;
+
         currentChar.ability = (currentChar.ability || '').trim();
         currentChar.flavor = (currentChar.flavor || '').trim();
         currentChar.longDesc = (currentChar.longDesc || []).map(s => s.trim()).filter(Boolean);
         currentChar.examples = (currentChar.examples || []).map(s => s.trim()).filter(Boolean);
         currentChar.howToRun = (currentChar.howToRun || []).map(s => s.trim()).filter(Boolean);
+
+        // Pokud by schopnost byla prázdná a něco skončilo v longDesc před flavor
         if (!currentChar.ability && currentChar.longDesc.length > 0) {
           currentChar.ability = currentChar.longDesc.shift();
         }
+
         parsedChars.push(currentChar);
         currentChar = null;
-        currentSection = 'body';
+        phase = 'ability';
+      };
+
+      const appendAbilityChunk = (chunk) => {
+        const cleaned = (chunk || '').trim();
+        if (!cleaned) return;
+        if (!currentChar.ability) {
+          currentChar.ability = cleaned;
+        } else {
+          // Spojíme navazující části schopnosti (např. odrážky patřící přímo pod "Schopnost: Začínáš s výběrem, zda se dozvíš:")
+          const needsSpace = !/[-–—]$/.test(currentChar.ability) && !cleaned.startsWith('-');
+          currentChar.ability += (needsSpace ? ' ' : '') + cleaned;
+        }
       };
 
       const walk = (node) => {
@@ -1265,7 +1305,7 @@
           const rawText = (child.textContent || '').replace(/\s+/g, ' ').trim();
           if (!rawText) continue;
 
-          // Team headings detection
+          // Nadpisy týmů
           if (/^(měšťan|měšťani|townsfolk|podivín|podivíni|outsider|přisluhovač|přisluhovači|minion|démon|démoni|demon|traveller)/i.test(rawText) && rawText.length < 40) {
             finalizeChar();
             currentTeam = detectTeamFromText(rawText, currentTeam);
@@ -1273,18 +1313,32 @@
           }
 
           const isHeading = /^h[1-4]$/.test(tag);
+          const lower = rawText.toLowerCase();
+
+          // Speciální sekce uvnitř postavy (např. jako nadpisy nebo odstavce)
+          if (currentChar && /^vysvětlení\s*:?$/i.test(rawText)) {
+            phase = 'explanation';
+            continue;
+          }
+          if (currentChar && /^příklady?\s*:?$/i.test(rawText)) {
+            phase = 'examples';
+            continue;
+          }
+          if (currentChar && /^(jak vést hru|jak vést|vedení hry)\s*:?$/i.test(rawText)) {
+            phase = 'howToRun';
+            continue;
+          }
+
           if (isHeading) {
-            const lower = rawText.toLowerCase();
-            if (lower.startsWith('příklad') || lower === 'příklady' || lower === 'examples') {
-              currentSection = 'examples';
-              continue;
-            }
-            if (lower.startsWith('jak vést') || lower.startsWith('vedení hry') || lower === 'how to run') {
-              currentSection = 'howToRun';
-              continue;
-            }
             if (lower.startsWith('úvod') || lower.startsWith('o scénáři') || lower.startsWith('almanach')) {
               finalizeChar();
+              continue;
+            }
+
+            // Pokud je nadpis typu "Opilost a otrava" nebo "Po smrti" uvnitř vysvětlení
+            if (currentChar && phase !== 'ability' && /^(opilost a otrava|po smrti)/i.test(rawText)) {
+              phase = 'explanation';
+              currentChar.longDesc.push(rawText);
               continue;
             }
 
@@ -1309,6 +1363,7 @@
               onScript: true,
               visible: true
             };
+            phase = 'ability';
             continue;
           }
 
@@ -1317,61 +1372,56 @@
             continue;
           }
 
+          // Flavor text ukončuje schopnost
+          if (isFlavorText(rawText) && !currentChar.flavor) {
+            currentChar.flavor = rawText.replace(/^[„"\s]+|[“"\s]+$/g, '').trim();
+            phase = 'postFlavor';
+            continue;
+          }
+
           if (tag === 'ul' || tag === 'ol') {
             const items = Array.from(child.querySelectorAll('li'))
               .map(li => (li.textContent || '').replace(/\s+/g, ' ').trim())
               .filter(Boolean);
-            if (currentSection === 'examples') {
+
+            if (phase === 'ability') {
+              // Odrážky patřící přímo k definici schopnosti (např. u Prior Incantato)
+              items.forEach(item => appendAbilityChunk(item));
+            } else if (phase === 'examples') {
               currentChar.examples.push(...items);
-            } else if (currentSection === 'howToRun') {
+            } else if (phase === 'howToRun') {
               currentChar.howToRun.push(...items);
             } else {
+              // 'postFlavor' nebo 'explanation' -> patří do vysvětlení / podrobností
               currentChar.longDesc.push(...items);
             }
             continue;
           }
 
           if (tag === 'p' || tag === 'div' || tag === 'blockquote') {
-            const lower = rawText.toLowerCase();
-            if (lower === 'příklady' || lower === 'příklad') {
-              currentSection = 'examples';
+            // Pokud narazíme na "Vysvětlení:" až v rámci delšího odstavce nebo samostatně
+            if (/^vysvětlení\s*:?$/i.test(rawText)) {
+              phase = 'explanation';
               continue;
             }
-            if (lower === 'jak vést hru' || lower === 'jak vést') {
-              currentSection = 'howToRun';
+            if (/^příklady?\s*:?$/i.test(rawText)) {
+              phase = 'examples';
               continue;
             }
-
-            // Detect quote / flavor text
-            const isQuote =
-              (rawText.startsWith('„') && rawText.endsWith('“')) ||
-              (rawText.startsWith('"') && rawText.endsWith('"')) ||
-              (rawText.startsWith('„') && rawText.includes('“'));
-
-            if (isQuote && !currentChar.flavor) {
-              currentChar.flavor = rawText.replace(/^[„"\s]+|[“"\s]+$/g, '').trim();
+            if (/^(jak vést hru|jak vést|vedení hry)\s*:?$/i.test(rawText)) {
+              phase = 'howToRun';
               continue;
             }
 
-            // First substantive paragraph becomes ability if not yet set
-            if (!currentChar.ability && currentSection === 'body') {
-              const prefix = currentChar.name.toLowerCase() + ' – ';
-              const prefixDash = currentChar.name.toLowerCase() + ' - ';
-              let abText = rawText;
-              if (abText.toLowerCase().startsWith(prefix)) {
-                abText = abText.slice(prefix.length).trim();
-              } else if (abText.toLowerCase().startsWith(prefixDash)) {
-                abText = abText.slice(prefixDash.length).trim();
-              }
-              currentChar.ability = abText;
-              continue;
-            }
-
-            if (currentSection === 'examples') {
+            if (phase === 'ability') {
+              const cleanedAb = cleanAbilityStart(rawText, currentChar.name);
+              appendAbilityChunk(cleanedAb);
+            } else if (phase === 'examples') {
               currentChar.examples.push(rawText);
-            } else if (currentSection === 'howToRun') {
+            } else if (phase === 'howToRun') {
               currentChar.howToRun.push(rawText);
             } else {
+              // Za flavor (a případně od nadpisu Vysvětlení) jde vše do vysvětlení
               currentChar.longDesc.push(rawText);
             }
           }
